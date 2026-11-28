@@ -92,8 +92,10 @@ provide subtle decorrelation.
 
 The editor presents the signal flow as a schematic, with controls embedded in
 the parallel comb bank, series allpass chain, and dry/wet output stage. The
-allpass diagram dims stages bypassed by the selected two-stage preset. Delay,
-feedback, diffusion, and wet-mix changes are smoothed to reduce zipper noise.
+comb blocks display each channel's effective delay and feedback coefficient;
+allpass blocks display each channel's delay and identify bypassed stages.
+These annotations update as presets and controls change. Delay, feedback,
+diffusion, and wet-mix changes are smoothed to reduce zipper noise.
 
 ## Build setup
 

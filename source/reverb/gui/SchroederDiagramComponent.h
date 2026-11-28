@@ -57,7 +57,6 @@ private:
     std::unique_ptr<SliderAttachment> allpassScaleAttachment;
     std::unique_ptr<SliderAttachment> allpassGainAttachment;
     std::unique_ptr<SliderAttachment> dryWetAttachment;
-    int displayedAllpassPreset { -1 };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SchroederDiagramComponent)
 };
