@@ -238,3 +238,55 @@ target_link_libraries(DownwardExpander
         juce::juce_recommended_config_flags
         juce::juce_recommended_lto_flags
         juce::juce_recommended_warning_flags)
+
+juce_add_plugin(SchroederReverb
+        COMPANY_NAME "Parker_Audio"
+        IS_SYNTH FALSE
+        NEEDS_MIDI_INPUT FALSE
+        NEEDS_MIDI_OUTPUT FALSE
+        IS_MIDI_EFFECT FALSE
+        EDITOR_WANTS_KEYBOARD_FOCUS FALSE
+        COPY_PLUGIN_AFTER_BUILD TRUE
+        PLUGIN_MANUFACTURER_CODE pAud
+        PLUGIN_CODE Schr
+        FORMATS VST3 Standalone
+        PRODUCT_NAME "Schroeder Reverb"
+        NEEDS_WEB_BROWSER FALSE
+        NEEDS_CURL FALSE
+)
+
+target_include_directories(SchroederReverb
+    PRIVATE
+        source/reverb
+        modules/schroeder_reverb
+)
+
+target_sources(SchroederReverb
+    PRIVATE
+        modules/schroeder_reverb/schroeder_reverb.h
+        modules/schroeder_reverb/schroeder_reverb.cpp
+        modules/schroeder_reverb/dsp/SchroederFilters.h
+        modules/schroeder_reverb/dsp/SchroederReverb.h
+        source/reverb/ReverbParameters.h
+        source/reverb/SchroederProcessor.h
+        source/reverb/SchroederProcessor.cpp
+        source/reverb/SchroederEditor.h
+        source/reverb/SchroederEditor.cpp
+        source/reverb/gui/SchroederDiagramComponent.h
+        source/reverb/gui/SchroederDiagramComponent.cpp
+)
+
+target_compile_definitions(SchroederReverb
+    PUBLIC
+        JUCE_WEB_BROWSER=0
+        JUCE_USE_CURL=0
+        JUCE_VST3_CAN_REPLACE_VST2=0)
+
+target_link_libraries(SchroederReverb
+    PRIVATE
+        juce::juce_audio_utils
+        juce::juce_dsp
+    PUBLIC
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_lto_flags
+        juce::juce_recommended_warning_flags)

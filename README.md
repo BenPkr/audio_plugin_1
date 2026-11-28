@@ -1,10 +1,10 @@
 # Universal Comb Filter
 
-This JUCE project builds three independent audio effect plugins: Universal Comb
+This JUCE project builds four independent audio effect plugins: Universal Comb
 Filter, a multi-mode effect with a configurable comb filter, ring modulator,
-tremolo, and phaser; Feedforward Compressor, a stereo compressor/limiter; and
-Downward Expander. Each is built as a VST3 effect and a JUCE Standalone
-application.
+tremolo, and phaser; Feedforward Compressor, a stereo compressor/limiter;
+Downward Expander; and Schroeder Reverb. Each is built as a VST3 effect and a
+JUCE Standalone application.
 
 ## Features and GUI
 
@@ -82,6 +82,19 @@ both channels. The editor includes a live input/output transfer curve, a marker
 for the current block-average input level, and whole-dB readouts of average
 input level and attenuation for the most recent block.
 
+## Schroeder Reverb
+
+Schroeder Reverb is a separate stereo-capable plugin built around a reusable
+DSP module in `modules/schroeder_reverb/`. Its signal path combines four
+parallel feedback combs, summed and scaled by 0.25, with up to four serial
+allpass sections. Comb presets share a T60 decay setting; stereo delay offsets
+provide subtle decorrelation.
+
+The editor presents the signal flow as a schematic, with controls embedded in
+the parallel comb bank, series allpass chain, and dry/wet output stage. The
+allpass diagram dims stages bypassed by the selected two-stage preset. Delay,
+feedback, diffusion, and wet-mix changes are smoothed to reduce zipper noise.
+
 ## Build setup
 
 ### Requirements
@@ -103,7 +116,7 @@ cmake -S . -B cmake-build-debug -DCMAKE_BUILD_TYPE=Debug
 cmake --build cmake-build-debug --config Debug --parallel
 ```
 
-CMake generates VST3 and Standalone targets for all three plugins from
+CMake generates VST3 and Standalone targets for all four plugins from
 `CMakeLists.txt`. The project also adds JUCE's AudioPluginHost target to the
 build. Build artifacts are placed under each plugin's artefact directory. With
 the Debug configuration, the VST3 bundles are expected at:
@@ -112,6 +125,7 @@ the Debug configuration, the VST3 bundles are expected at:
 cmake-build-debug/UniversalCombFilter_artefacts/Debug/VST3/Universal Comb Filter.vst3
 cmake-build-debug/FeedforwardCompressor_artefacts/Debug/VST3/Feedforward Compressor.vst3
 cmake-build-debug/DownwardExpander_artefacts/Debug/VST3/Downward Expander.vst3
+cmake-build-debug/SchroederReverb_artefacts/Debug/VST3/Schroeder Reverb.vst3
 ```
 
 The Standalone applications are placed under the corresponding `Standalone`
@@ -135,6 +149,9 @@ The project separates the plugin shell, DSP modules, and editor visualizations:
   parameter layout, editor, DSP, and transfer-curve visualization.
 - `source/expander/` contains the independent expander plugin's processor,
   parameter layout, editor, and DSP.
+- `modules/schroeder_reverb/` contains the reusable Schroeder reverb DSP module.
+- `source/reverb/` contains its plugin processor, parameter layout, and
+  schematic editor.
 
 At runtime, `processBlock()` reads the selected processor mode and routes each
 audio block through that mode's DSP module. On a mode change, the newly selected
@@ -147,6 +164,7 @@ GUI side rather than in the audio callback.
 Universal Comb Filter currently supports mono input and mono output.
 Feedforward Compressor supports matched mono or stereo input/output layouts.
 Downward Expander supports matched mono or stereo input/output layouts.
+Schroeder Reverb supports matched mono or stereo input/output layouts.
 
 Getting Universal Comb Filter to work with stereo in Audacity has been
 problematic and is shelved for now.
@@ -156,8 +174,8 @@ problematic and is shelved for now.
 `testing/run_vst_tests.py` is an audio integration/analysis harness for
 Universal Comb Filter. It loads that plugin's built VST3 with Pedalboard, sets
 plugin parameters, processes generated signals, and writes plots and CSV data
-into `testing/output/`. It does not yet test Feedforward Compressor or
-Downward Expander.
+into `testing/output/`. It does not yet test Feedforward Compressor,
+Downward Expander, or Schroeder Reverb.
 
 The nine scenarios cover:
 
