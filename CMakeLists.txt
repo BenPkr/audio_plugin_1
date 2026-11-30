@@ -342,3 +342,54 @@ target_link_libraries(MoorerReverb
         juce::juce_recommended_config_flags
         juce::juce_recommended_lto_flags
         juce::juce_recommended_warning_flags)
+
+juce_add_plugin(ConvolutionReverb
+        COMPANY_NAME "Parker_Audio"
+        IS_SYNTH FALSE
+        NEEDS_MIDI_INPUT FALSE
+        NEEDS_MIDI_OUTPUT FALSE
+        IS_MIDI_EFFECT FALSE
+        EDITOR_WANTS_KEYBOARD_FOCUS FALSE
+        COPY_PLUGIN_AFTER_BUILD TRUE
+        PLUGIN_MANUFACTURER_CODE pAud
+        PLUGIN_CODE Conv
+        FORMATS VST3 Standalone
+        PRODUCT_NAME "Convolution Reverb"
+        NEEDS_WEB_BROWSER FALSE
+        NEEDS_CURL FALSE
+)
+
+target_include_directories(ConvolutionReverb
+    PRIVATE
+        source/convolution
+        modules/convolution_reverb
+)
+
+target_sources(ConvolutionReverb
+    PRIVATE
+        modules/convolution_reverb/convolution_reverb.h
+        modules/convolution_reverb/convolution_reverb.cpp
+        modules/convolution_reverb/dsp/ConvolutionReverb.h
+        source/convolution/ConvolutionParameters.h
+        source/convolution/ConvolutionProcessor.h
+        source/convolution/ConvolutionProcessor.cpp
+        source/convolution/ConvolutionEditor.h
+        source/convolution/ConvolutionEditor.cpp
+        source/convolution/gui/ConvolutionDiagramComponent.h
+        source/convolution/gui/ConvolutionDiagramComponent.cpp
+)
+
+target_compile_definitions(ConvolutionReverb
+    PUBLIC
+        JUCE_WEB_BROWSER=0
+        JUCE_USE_CURL=0
+        JUCE_VST3_CAN_REPLACE_VST2=0)
+
+target_link_libraries(ConvolutionReverb
+    PRIVATE
+        juce::juce_audio_utils
+        juce::juce_dsp
+    PUBLIC
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_lto_flags
+        juce::juce_recommended_warning_flags)
