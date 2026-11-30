@@ -243,12 +243,11 @@ void ConvolutionDiagramComponent::resized()
                              convolutionPanel.getWidth() - 120, 26);
     reverseButton.setBounds (convolutionPanel.getRight() - 100, convolutionPanel.getY() + 58,
                              88, 26);
-    auto lengthArea = convolutionPanel.reduced (12);
-    lengthArea.setY (convolutionPanel.getBottom() - 95);
-    labels[1].setBounds (lengthArea.removeFromTop (20));
-    sliders[1].setBounds (lengthArea);
+    const int lengthLabelY = convolutionPanel.getBottom() - 96;
+    labels[1].setBounds (convolutionPanel.getCentreX() - 100, lengthLabelY, 200, 20);
+    sliders[1].setBounds (convolutionPanel.getCentreX() - 56, lengthLabelY + 20, 112, 68);
 
-    auto rightControls = rightPanel.reduced (8);
+    auto rightControls = rightPanel.reduced (8).withTrimmedTop (28);
     const int columnWidth = rightControls.getWidth() / 2;
     auto highCut = rightControls.removeFromLeft (columnWidth);
     labels[2].setBounds (highCut.removeFromTop (20));

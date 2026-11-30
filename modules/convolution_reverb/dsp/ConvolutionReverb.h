@@ -25,7 +25,7 @@ namespace conv_reverb
         ConvolutionReverb()
             : juce::Thread ("Convolution IR Builder"),
               convolutionQueue (32),
-              convolution (juce::dsp::Convolution::NonUniform { 512 }, convolutionQueue)
+              convolution (juce::dsp::Convolution::Latency { 512 }, convolutionQueue)
         {
             for (auto& sample : irPreview)
                 sample.store (0.0f, std::memory_order_relaxed);
@@ -33,13 +33,13 @@ namespace conv_reverb
 
         ~ConvolutionReverb() override
         {
-            stopThread (2000);
+            stopThread (-1);
         }
 
         void prepare (double sampleRate, int maximumBlockSize, int numChannels,
                       int roomPreset, float irLength, bool reverse)
         {
-            stopThread (2000);
+            stopThread (-1);
             currentSampleRate = sampleRate > 0.0 ? sampleRate : 44100.0;
             activeChannels = juce::jlimit (1, 2, numChannels);
             maxBlockSize = juce::jmax (1, maximumBlockSize);
@@ -89,6 +89,7 @@ namespace conv_reverb
             lastAudioRoom = juce::jlimit (0, 3, roomPreset);
             lastAudioLength = juce::jlimit (0.1f, 1.0f, irLength);
             lastAudioReverse = reverse;
+            readyImpulseResponses.reset();
             startThread();
         }
 
@@ -99,7 +100,7 @@ namespace conv_reverb
 
         void reset()
         {
-            stopThread (2000);
+            stopThread (-1);
             predelayLines.reset();
             dryAlignmentLines.reset();
             for (auto& filter : dampingFilters)
@@ -127,6 +128,8 @@ namespace conv_reverb
                 10.0f, juce::jmin (20000.0f, static_cast<float> (currentSampleRate) * 0.49f),
                 cutoffHz);
             mix = juce::jlimit (0.0f, 1.0f, mix);
+
+            loadReadyImpulseResponse();
 
             if (roomPreset != lastAudioRoom || std::abs (irLength - lastAudioLength) >= 0.009f
                 || reverse != lastAudioReverse)
@@ -398,6 +401,23 @@ namespace conv_reverb
             }
         }
 
+        void loadReadyImpulseResponse()
+        {
+            int start1 = 0, size1 = 0, start2 = 0, size2 = 0;
+            readyImpulseResponses.prepareToRead (1, start1, size1, start2, size2);
+
+            if (size1 + size2 == 0)
+                return;
+
+            const int index = size1 > 0 ? start1 : start2;
+            auto impulse = std::move (readyImpulseResponseBuffers[static_cast<size_t> (index)]);
+            readyImpulseResponses.finishedRead (1);
+            convolution.loadImpulseResponse (std::move (impulse), currentSampleRate,
+                juce::dsp::Convolution::Stereo::yes,
+                juce::dsp::Convolution::Trim::no,
+                juce::dsp::Convolution::Normalise::no);
+        }
+
         void run() override
         {
             auto handledGeneration = requestGeneration.load (std::memory_order_acquire);
@@ -418,12 +438,27 @@ namespace conv_reverb
                 if (generation != requestGeneration.load (std::memory_order_acquire))
                     continue;
 
-                publishPreview (impulse);
-                convolution.loadImpulseResponse (std::move (impulse), currentSampleRate,
-                    juce::dsp::Convolution::Stereo::yes,
-                    juce::dsp::Convolution::Trim::no,
-                    juce::dsp::Convolution::Normalise::no);
-                handledGeneration = generation;
+                bool published = false;
+                while (! threadShouldExit()
+                       && generation == requestGeneration.load (std::memory_order_acquire))
+                {
+                    int start1 = 0, size1 = 0, start2 = 0, size2 = 0;
+                    readyImpulseResponses.prepareToWrite (1, start1, size1, start2, size2);
+                    if (size1 + size2 > 0)
+                    {
+                        const int index = size1 > 0 ? start1 : start2;
+                        readyImpulseResponseBuffers[static_cast<size_t> (index)] = std::move (impulse);
+                        publishPreview (readyImpulseResponseBuffers[static_cast<size_t> (index)]);
+                        readyImpulseResponses.finishedWrite (1);
+                        published = true;
+                        break;
+                    }
+
+                    wait (5);
+                }
+
+                if (published)
+                    handledGeneration = generation;
             }
         }
 
@@ -441,6 +476,8 @@ namespace conv_reverb
         juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> wetMix;
         juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> dampingCutoff;
         std::array<std::atomic<float>, previewSize> irPreview;
+        juce::AbstractFifo readyImpulseResponses { 2 };
+        std::array<juce::AudioBuffer<float>, 2> readyImpulseResponseBuffers;
         std::atomic<size_t> previewLength { 0 };
         std::atomic<int> requestedRoom { 2 };
         std::atomic<float> requestedLength { 1.0f };

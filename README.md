@@ -127,6 +127,15 @@ The schematic editor includes a live peak-envelope preview of the shaped IR
 and controls for the room, reverse toggle, predelay, gate length, high cut, and
 dry/wet mix.
 
+### Known stability issue
+
+Convolution Reverb has shown intermittent crashes in Audacity 4.0.2 on macOS
+26.6.2, particularly while playback is active or being paused with the plugin
+editor visible. Crash reports have shown failures in macOS drawing/rendering
+code; the exact root cause has not been confirmed. Until further testing, close
+the Convolution Reverb editor during playback and before pausing. Treat host
+stability as unverified.
+
 ## Build setup
 
 ### Requirements
