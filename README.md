@@ -1,10 +1,10 @@
 # Universal Comb Filter
 
-This JUCE project builds five independent audio effect plugins: Universal Comb
+This JUCE project builds six independent audio effect plugins: Universal Comb
 Filter, a multi-mode effect with a configurable comb filter, ring modulator,
 tremolo, and phaser; Feedforward Compressor, a stereo compressor/limiter;
-Downward Expander; Schroeder Reverb; and Moorer Reverb. Each is built as a VST3
-effect and a JUCE Standalone application.
+Downward Expander; Schroeder Reverb; Moorer Reverb; and Convolution Reverb.
+Each is built as a VST3 effect and a JUCE Standalone application.
 
 ## Features and GUI
 
@@ -112,6 +112,21 @@ three output levels. Tap timing and per-comb stereo delay/feedback values are
 shown in the diagram. Delay, tap gain, feedback, damping coefficient, allpass
 gain, and output levels use 30 ms smoothing.
 
+## Convolution Reverb
+
+Convolution Reverb is an independent plugin using JUCE's partitioned FFT
+convolution with four built-in, deterministic stereo room impulse responses.
+The responses combine image-source early reflections with an exponentially
+decaying filtered-noise tail. Controls provide room selection, predelay,
+truncation/fade for gated reverb, reverse playback with edge fades, post-convolution
+high-cut damping, and a smoothed dry/wet blend. IR generation and loading run on
+a worker thread; the audio callback only processes the current convolution and
+publishes changed IR settings.
+
+The schematic editor includes a live peak-envelope preview of the shaped IR
+and controls for the room, reverse toggle, predelay, gate length, high cut, and
+dry/wet mix.
+
 ## Build setup
 
 ### Requirements
@@ -133,7 +148,7 @@ cmake -S . -B cmake-build-debug -DCMAKE_BUILD_TYPE=Debug
 cmake --build cmake-build-debug --config Debug --parallel
 ```
 
-CMake generates VST3 and Standalone targets for all five plugins from
+CMake generates VST3 and Standalone targets for all six plugins from
 `CMakeLists.txt`. The project also adds JUCE's AudioPluginHost target to the
 build. Build artifacts are placed under each plugin's artefact directory. With
 the Debug configuration, the VST3 bundles are expected at:
@@ -144,6 +159,7 @@ cmake-build-debug/FeedforwardCompressor_artefacts/Debug/VST3/Feedforward Compres
 cmake-build-debug/DownwardExpander_artefacts/Debug/VST3/Downward Expander.vst3
 cmake-build-debug/SchroederReverb_artefacts/Debug/VST3/Schroeder Reverb.vst3
 cmake-build-debug/MoorerReverb_artefacts/Debug/VST3/Moorer Reverb.vst3
+cmake-build-debug/ConvolutionReverb_artefacts/Debug/VST3/Convolution Reverb.vst3
 ```
 
 The Standalone applications are placed under the corresponding `Standalone`
@@ -173,6 +189,9 @@ The project separates the plugin shell, DSP modules, and editor visualizations:
 - `modules/moorer_reverb/` contains the reusable Moorer reverb DSP module.
 - `source/moorer/` contains its plugin processor, parameter layout, and
   schematic editor.
+- `modules/convolution_reverb/` contains the convolution reverb DSP module.
+- `source/convolution/` contains its plugin processor, parameter layout, and
+  schematic editor.
 
 At runtime, `processBlock()` reads the selected processor mode and routes each
 audio block through that mode's DSP module. On a mode change, the newly selected
@@ -187,6 +206,7 @@ Feedforward Compressor supports matched mono or stereo input/output layouts.
 Downward Expander supports matched mono or stereo input/output layouts.
 Schroeder Reverb supports matched mono or stereo input/output layouts.
 Moorer Reverb supports matched mono or stereo input/output layouts.
+Convolution Reverb supports matched mono or stereo input/output layouts.
 
 Getting Universal Comb Filter to work with stereo in Audacity has been
 problematic and is shelved for now.
@@ -197,7 +217,7 @@ problematic and is shelved for now.
 Universal Comb Filter. It loads that plugin's built VST3 with Pedalboard, sets
 plugin parameters, processes generated signals, and writes plots and CSV data
 into `testing/output/`. It does not yet test Feedforward Compressor,
-Downward Expander, Schroeder Reverb, or Moorer Reverb.
+Downward Expander, Schroeder Reverb, Moorer Reverb, or Convolution Reverb.
 
 The nine scenarios cover:
 
