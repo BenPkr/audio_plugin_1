@@ -1,0 +1,161 @@
+#include "RealtimeSTFT.h"
+
+#include "PhaseVocoderMath.h"
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+
+namespace pv::dsp
+{
+
+void RealtimeSTFT::prepare (int fftSize, int hopSize, int numChannels)
+{
+    fft_.reset();
+    channels_.clear();
+    analysisWindow_.clear();
+    synthesisWindow_.clear();
+    fftSize_ = 0;
+    synthesisHop_ = 0;
+    numChannels_ = 0;
+    olaGain_ = 0.0f;
+
+    if (fftSize < 2 || ! isPowerOfTwo (fftSize) || hopSize <= 0 || numChannels <= 0)
+        return;
+
+    int fftOrder = 0;
+
+    for (auto size = fftSize; size > 1; size >>= 1)
+        ++fftOrder;
+
+    fft_ = std::make_unique<juce::dsp::FFT> (fftOrder);
+    fftSize_ = fftSize;
+    synthesisHop_ = hopSize;
+    numChannels_ = numChannels;
+    analysisHop_.store (static_cast<float> (hopSize), std::memory_order_relaxed);
+
+    analysisWindow_.resize (static_cast<std::size_t> (fftSize_));
+    synthesisWindow_.resize (static_cast<std::size_t> (fftSize_));
+    makePeriodicHannWindow (analysisWindow_.data(), fftSize_);
+    makePeriodicHannWindow (synthesisWindow_.data(), fftSize_);
+    olaGain_ = calculateOlaGain (analysisWindow_.data(), synthesisWindow_.data(),
+                                 fftSize_, synthesisHop_);
+
+    channels_.reserve (static_cast<std::size_t> (numChannels_));
+
+    for (int channel = 0; channel < numChannels_; ++channel)
+    {
+        auto state = std::make_unique<ChannelState>();
+        state->inputHistory.setCapacity (static_cast<std::size_t> (fftSize_));
+        state->outputDelay.setCapacity (static_cast<std::size_t> (fftSize_ + 1));
+        state->frame.resize (static_cast<std::size_t> (fftSize_));
+        state->bins.resize (static_cast<std::size_t> (fftSize_));
+        state->nextAnalysisPosition = static_cast<double> (hopSize) - 1.0;
+        channels_.push_back (std::move (state));
+    }
+}
+
+void RealtimeSTFT::reset() noexcept
+{
+    for (auto& state : channels_)
+    {
+        state->inputHistory.clear();
+        state->outputDelay.clear();
+        std::fill (state->frame.begin(), state->frame.end(), std::complex<float> {});
+        std::fill (state->bins.begin(), state->bins.end(), std::complex<float> {});
+        state->inputWritePosition = 0;
+        state->samplePosition = 0;
+        state->nextAnalysisPosition = static_cast<double> (analysisHop_.load (std::memory_order_relaxed)) - 1.0;
+        state->nextSynthesisPosition = 0;
+        state->hasSynthesisPosition = false;
+    }
+}
+
+void RealtimeSTFT::processBlock (juce::AudioBuffer<float>& buffer) noexcept
+{
+    const auto channelsToProcess = std::min (buffer.getNumChannels(), numChannels_);
+
+    for (int channel = 0; channel < channelsToProcess; ++channel)
+    {
+        auto* samples = buffer.getWritePointer (channel);
+
+        for (int sample = 0; sample < buffer.getNumSamples(); ++sample)
+            samples[sample] = processSample (samples[sample], channel);
+    }
+}
+
+float RealtimeSTFT::processSample (float input, int channel) noexcept
+{
+    if (channel < 0 || channel >= numChannels_ || fft_ == nullptr)
+        return input;
+
+    auto& state = *channels_[static_cast<std::size_t> (channel)];
+    state.inputHistory.writeAt (state.inputWritePosition, input);
+    state.inputWritePosition = (state.inputWritePosition + 1) % static_cast<std::size_t> (fftSize_);
+
+    const auto output = state.outputDelay.readAt (static_cast<std::size_t> (state.samplePosition));
+    state.outputDelay.clearAt (static_cast<std::size_t> (state.samplePosition));
+
+    if (static_cast<double> (state.samplePosition) >= state.nextAnalysisPosition)
+    {
+        processFrame (state, channel);
+        state.nextAnalysisPosition += static_cast<double> (analysisHop_.load (std::memory_order_relaxed));
+    }
+
+    ++state.samplePosition;
+    return output;
+}
+
+void RealtimeSTFT::processFrame (ChannelState& state, int channel) noexcept
+{
+    auto readPosition = state.inputWritePosition;
+
+    for (int sample = 0; sample < fftSize_; ++sample)
+    {
+        const auto input = state.inputHistory.readAt (readPosition);
+        const auto window = analysisWindow_[static_cast<std::size_t> (sample)];
+        state.frame[static_cast<std::size_t> (sample)] = { input * window, 0.0f };
+        readPosition = (readPosition + 1) % static_cast<std::size_t> (fftSize_);
+    }
+
+    fftshift (state.frame.data(), fftSize_);
+    fft_->perform (state.frame.data(), state.bins.data(), false);
+    processBins (state.bins.data(), fftSize_, channel);
+    fft_->perform (state.bins.data(), state.frame.data(), true);
+    fftshift (state.frame.data(), fftSize_);
+
+    const auto frameStart = state.samplePosition + 1;
+    const auto outputStart = state.hasSynthesisPosition ? state.nextSynthesisPosition : frameStart;
+    for (int sample = 0; sample < fftSize_; ++sample)
+    {
+        const auto value = state.frame[static_cast<std::size_t> (sample)].real()
+                         * synthesisWindow_[static_cast<std::size_t> (sample)] * olaGain_;
+        state.outputDelay.addAt (static_cast<std::size_t> (outputStart + static_cast<std::uint64_t> (sample)),
+                                 value);
+    }
+
+    state.nextSynthesisPosition = outputStart + static_cast<std::uint64_t> (synthesisHop_);
+    state.hasSynthesisPosition = true;
+}
+
+void RealtimeSTFT::setAnalysisHop (float analysisHop) noexcept
+{
+    if (std::isfinite (analysisHop) && analysisHop >= 1.0f)
+        analysisHop_.store (analysisHop, std::memory_order_relaxed);
+}
+
+void RealtimeSTFT::setSynthesisHopSize (int hopSize) noexcept
+{
+    if (hopSize <= 0 || fftSize_ <= 0)
+        return;
+
+    synthesisHop_ = hopSize;
+    olaGain_ = calculateOlaGain (analysisWindow_.data(), synthesisWindow_.data(),
+                                 fftSize_, synthesisHop_);
+}
+
+void RealtimeSTFT::processBins (std::complex<float>*, int, int) noexcept
+{
+}
+
+} // namespace pv::dsp

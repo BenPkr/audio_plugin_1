@@ -34,6 +34,9 @@ if(NOT TARGET AudioPluginHost)
     add_subdirectory(modules/JUCE/extras/AudioPluginHost)
 endif()
 
+juce_add_module(modules/phase_vocoder_core)
+juce_add_module(modules/phase_vocoder_ui)
+
 # If you are building a VST2, CMake needs to be told where to find the SDK on your
 # system. This setup should be done before calling `juce_add_plugin`.
 
