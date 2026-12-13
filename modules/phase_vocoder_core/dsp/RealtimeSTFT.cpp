@@ -53,9 +53,13 @@ void RealtimeSTFT::prepare (int fftSize, float hopSize, int numChannels)
     {
         auto state = std::make_unique<ChannelState>();
         state->inputHistory.setCapacity (static_cast<std::size_t> (fftSize_));
-        state->outputDelay.setCapacity (static_cast<std::size_t> (fftSize_ + 2));
+        const auto outputCapacity = std::max (fftSize_, getMaximumOutputFrameSize (fftSize_));
+        state->outputDelay.setCapacity (static_cast<std::size_t> (outputCapacity + 2));
         state->frame.resize (static_cast<std::size_t> (fftSize_));
         state->bins.resize (static_cast<std::size_t> (fftSize_));
+        state->inputBins.resize (static_cast<std::size_t> (fftSize_));
+        state->timeSamples.resize (static_cast<std::size_t> (fftSize_));
+        state->outputGrain.resize (static_cast<std::size_t> (outputCapacity));
         state->nextAnalysisPosition = static_cast<double> (hopSize) - 1.0;
         channels_.push_back (std::move (state));
     }
@@ -126,18 +130,35 @@ void RealtimeSTFT::processFrame (ChannelState& state, int channel) noexcept
 
     fftshift (state.frame.data(), fftSize_);
     fft_->perform (state.frame.data(), state.bins.data(), false);
+    std::copy (state.bins.begin(), state.bins.end(), state.inputBins.begin());
     processBins (state.bins.data(), fftSize_, channel);
+    if (spectrumCallback_ != nullptr)
+        spectrumCallback_ (spectrumCallbackContext_, state.inputBins.data(),
+                           state.bins.data(), fftSize_, channel);
     fft_->perform (state.bins.data(), state.frame.data(), true);
     fftshift (state.frame.data(), fftSize_);
+
+    for (int sample = 0; sample < fftSize_; ++sample)
+        state.timeSamples[static_cast<std::size_t> (sample)] =
+            state.frame[static_cast<std::size_t> (sample)].real();
+
+    auto grainLength = processTimeDomainFrame (state.timeSamples.data(), state.outputGrain.data(),
+                                               static_cast<int> (state.outputGrain.size()), channel);
+    const auto customGrain = grainLength > 0
+                          && grainLength <= static_cast<int> (state.outputGrain.size());
+    if (! customGrain)
+        grainLength = fftSize_;
 
     const auto frameStart = state.samplePosition + 1;
     const auto outputStart = state.hasSynthesisPosition ? state.nextSynthesisPosition
                                                        : static_cast<double> (frameStart);
 
-    for (int sample = 0; sample < fftSize_; ++sample)
+    for (int sample = 0; sample < grainLength; ++sample)
     {
-        const auto value = state.frame[static_cast<std::size_t> (sample)].real()
-                         * synthesisWindow_[static_cast<std::size_t> (sample)] * olaGain_;
+        const auto value = customGrain
+                         ? state.outputGrain[static_cast<std::size_t> (sample)]
+                         : state.timeSamples[static_cast<std::size_t> (sample)]
+                           * synthesisWindow_[static_cast<std::size_t> (sample)] * olaGain_;
         const auto outputPosition = outputStart + sample;
         const auto integerPosition = static_cast<std::uint64_t> (std::floor (outputPosition));
         const auto fraction = static_cast<float> (outputPosition - static_cast<double> (integerPosition));
@@ -167,8 +188,24 @@ void RealtimeSTFT::setSynthesisHopSize (float hopSize) noexcept
                                  fftSize_, synthesisHop_);
 }
 
+void RealtimeSTFT::setSpectrumCallback (void* context, SpectrumCallback callback) noexcept
+{
+    spectrumCallbackContext_ = context;
+    spectrumCallback_ = callback;
+}
+
 void RealtimeSTFT::processBins (std::complex<float>*, int, int) noexcept
 {
+}
+
+int RealtimeSTFT::getMaximumOutputFrameSize (int fftSize) const noexcept
+{
+    return fftSize;
+}
+
+int RealtimeSTFT::processTimeDomainFrame (const float*, float*, int, int) noexcept
+{
+    return 0;
 }
 
 } // namespace pv::dsp

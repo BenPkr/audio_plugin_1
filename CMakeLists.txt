@@ -396,3 +396,74 @@ target_link_libraries(ConvolutionReverb
         juce::juce_recommended_config_flags
         juce::juce_recommended_lto_flags
         juce::juce_recommended_warning_flags)
+
+
+add_library(phase_vocoder_common STATIC
+    source/phase_vocoder/PhaseVocoderProcessorBase.cpp
+    source/phase_vocoder/PhaseVocoderEditorBase.cpp)
+target_include_directories(phase_vocoder_common
+    PUBLIC
+        ${CMAKE_CURRENT_SOURCE_DIR}
+        source/phase_vocoder)
+target_link_libraries(phase_vocoder_common
+    PUBLIC
+        juce::juce_audio_utils
+        juce::juce_gui_extra
+        phase_vocoder_core
+        phase_vocoder_ui
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_warning_flags)
+target_compile_definitions(phase_vocoder_common
+    PUBLIC
+        JUCE_WEB_BROWSER=0
+        JUCE_USE_CURL=0
+        JUCE_VST3_CAN_REPLACE_VST2=0)
+
+function(add_phase_vocoder_plugin target plugin_code product_name needs_midi plugin_dir source_stem)
+    juce_add_plugin(${target}
+        COMPANY_NAME "Parker_Audio"
+        IS_SYNTH FALSE
+        NEEDS_MIDI_INPUT ${needs_midi}
+        NEEDS_MIDI_OUTPUT FALSE
+        IS_MIDI_EFFECT FALSE
+        EDITOR_WANTS_KEYBOARD_FOCUS FALSE
+        COPY_PLUGIN_AFTER_BUILD FALSE
+        PLUGIN_MANUFACTURER_CODE pAud
+        PLUGIN_CODE ${plugin_code}
+        FORMATS VST3 Standalone
+        PRODUCT_NAME "${product_name}"
+        NEEDS_WEB_BROWSER FALSE
+        NEEDS_CURL FALSE
+    )
+
+    target_include_directories(${target} PRIVATE
+        source/phase_vocoder
+        source/phase_vocoder/${plugin_dir})
+    target_sources(${target} PRIVATE
+        source/phase_vocoder/${plugin_dir}/${source_stem}Parameters.h
+        source/phase_vocoder/${plugin_dir}/${source_stem}Processor.h
+        source/phase_vocoder/${plugin_dir}/${source_stem}Processor.cpp
+        source/phase_vocoder/${plugin_dir}/${source_stem}Editor.h
+        source/phase_vocoder/${plugin_dir}/${source_stem}Editor.cpp)
+    target_link_libraries(${target}
+        PRIVATE
+            phase_vocoder_common
+            juce::juce_audio_utils
+            juce::juce_dsp
+        PUBLIC
+            juce::juce_recommended_config_flags
+            juce::juce_recommended_lto_flags
+            juce::juce_recommended_warning_flags)
+    target_compile_definitions(${target}
+        PUBLIC
+            JUCE_WEB_BROWSER=0
+            JUCE_USE_CURL=0
+            JUCE_VST3_CAN_REPLACE_VST2=0)
+endfunction()
+
+add_phase_vocoder_plugin(PitchShifter PtSh "Pitch Shifter" FALSE pitch_shifter PitchShifter)
+add_phase_vocoder_plugin(Robotizer Rbtz "Robotizer" TRUE robotizer Robotizer)
+add_phase_vocoder_plugin(Whisperizer Whsp "Whisperizer" FALSE whisperizer Whisperizer)
+add_phase_vocoder_plugin(SpectralDenoiser Denz "Spectral Denoiser" FALSE spectral_denoiser SpectralDenoiser)
+add_phase_vocoder_plugin(SpectralMutator Mutr "Spectral Mutator" FALSE spectral_mutator SpectralMutator)
+add_phase_vocoder_plugin(TimeStretcher TmSt "Time Stretcher" FALSE time_stretcher TimeStretcher)

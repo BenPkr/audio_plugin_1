@@ -16,6 +16,9 @@ namespace pv::dsp
 class RealtimeSTFT
 {
 public:
+    using SpectrumCallback = void (*) (void*, const std::complex<float>*,
+                                       const std::complex<float>*, int, int) noexcept;
+
     virtual ~RealtimeSTFT() = default;
 
     void prepare (int fftSize, int hopSize, int numChannels);
@@ -23,6 +26,7 @@ public:
     void reset() noexcept;
     void processBlock (juce::AudioBuffer<float>& buffer) noexcept;
     void setSynthesisHopSize (float hopSize) noexcept;
+    void setSpectrumCallback (void* context, SpectrumCallback callback) noexcept;
 
     float processSample (float input, int channel) noexcept;
 
@@ -35,6 +39,11 @@ protected:
     void setAnalysisHop (float analysisHop) noexcept;
 
     virtual void processBins (std::complex<float>* bins, int fftSize, int channel) noexcept;
+    virtual int getMaximumOutputFrameSize (int fftSize) const noexcept;
+    virtual int processTimeDomainFrame (const float* input,
+                                        float* output,
+                                        int outputCapacity,
+                                        int channel) noexcept;
 
 private:
     struct ChannelState
@@ -43,6 +52,9 @@ private:
         CircularAudioBuffer outputDelay;
         std::vector<std::complex<float>> frame;
         std::vector<std::complex<float>> bins;
+        std::vector<std::complex<float>> inputBins;
+        std::vector<float> timeSamples;
+        std::vector<float> outputGrain;
         std::size_t inputWritePosition = 0;
         std::uint64_t samplePosition = 0;
         double nextAnalysisPosition = 0.0;
@@ -61,6 +73,8 @@ private:
     std::vector<float> synthesisWindow_;
     float olaGain_ = 0.0f;
     std::vector<std::unique_ptr<ChannelState>> channels_;
+    void* spectrumCallbackContext_ = nullptr;
+    SpectrumCallback spectrumCallback_ = nullptr;
 };
 
 } // namespace pv::dsp

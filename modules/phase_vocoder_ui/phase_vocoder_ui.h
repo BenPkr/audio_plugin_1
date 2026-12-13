@@ -15,3 +15,6 @@
 */
 
 #pragma once
+
+#include "ui/SpectralFifo.h"
+#include "ui/SpectralPlotComponent.h"

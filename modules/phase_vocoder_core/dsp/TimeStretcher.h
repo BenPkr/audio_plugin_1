@@ -20,6 +20,10 @@ public:
     void setStretchRatio (float ratio) noexcept;
     float getStretchRatio() const noexcept;
     void setPeakLocked (bool enabled) noexcept;
+    void processSpectrum (std::complex<float>* bins, int fftSize, int channel) noexcept
+    {
+        processBins (bins, fftSize, channel);
+    }
 
 protected:
     void processBins (std::complex<float>* bins, int fftSize, int channel) noexcept override;
