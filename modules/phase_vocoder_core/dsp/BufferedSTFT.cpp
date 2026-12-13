@@ -44,7 +44,7 @@ void BufferedSTFT::prepare (int fftSize, float analysisHop, int synthesisHop, in
     makePeriodicHannWindow (analysisWindow_.data(), fftSize_);
     makePeriodicHannWindow (synthesisWindow_.data(), fftSize_);
     olaGain_ = calculateOlaGain (analysisWindow_.data(), synthesisWindow_.data(),
-                                 fftSize_, synthesisHop_);
+                                 fftSize_, static_cast<float> (synthesisHop_));
 }
 
 void BufferedSTFT::setAnalysisHopSize (float analysisHop) noexcept
@@ -60,7 +60,7 @@ void BufferedSTFT::setSynthesisHopSize (int synthesisHop) noexcept
 
     synthesisHop_ = synthesisHop;
     olaGain_ = calculateOlaGain (analysisWindow_.data(), synthesisWindow_.data(),
-                                 fftSize_, synthesisHop_);
+                                 fftSize_, static_cast<float> (synthesisHop_));
 }
 
 int BufferedSTFT::getRequiredOutputSamples (int inputSamples) const noexcept

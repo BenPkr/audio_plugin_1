@@ -37,10 +37,11 @@ void PeakPhaseLocker::reset() noexcept
 
 void PeakPhaseLocker::process (std::complex<float>* bins,
                                int fftSize,
-                               int analysisHop,
+                               float analysisHop,
                                float scaleRatio) noexcept
 {
-    if (bins == nullptr || fftSize != fftSize_ || fftSize_ < 8 || analysisHop <= 0)
+    if (bins == nullptr || fftSize != fftSize_ || fftSize_ < 8
+        || ! std::isfinite (analysisHop) || analysisHop <= 0.0f)
         return;
 
     if (! std::isfinite (scaleRatio))

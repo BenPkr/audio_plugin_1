@@ -11,6 +11,11 @@ namespace pv::dsp
 
 void RealtimeSTFT::prepare (int fftSize, int hopSize, int numChannels)
 {
+    prepare (fftSize, static_cast<float> (hopSize), numChannels);
+}
+
+void RealtimeSTFT::prepare (int fftSize, float hopSize, int numChannels)
+{
     fft_.reset();
     channels_.clear();
     analysisWindow_.clear();
@@ -20,7 +25,8 @@ void RealtimeSTFT::prepare (int fftSize, int hopSize, int numChannels)
     numChannels_ = 0;
     olaGain_ = 0.0f;
 
-    if (fftSize < 2 || ! isPowerOfTwo (fftSize) || hopSize <= 0 || numChannels <= 0)
+    if (fftSize < 2 || ! isPowerOfTwo (fftSize) || ! std::isfinite (hopSize)
+        || hopSize < 1.0f || numChannels <= 0)
         return;
 
     int fftOrder = 0;
@@ -32,7 +38,7 @@ void RealtimeSTFT::prepare (int fftSize, int hopSize, int numChannels)
     fftSize_ = fftSize;
     synthesisHop_ = hopSize;
     numChannels_ = numChannels;
-    analysisHop_.store (static_cast<float> (hopSize), std::memory_order_relaxed);
+    analysisHop_.store (hopSize, std::memory_order_relaxed);
 
     analysisWindow_.resize (static_cast<std::size_t> (fftSize_));
     synthesisWindow_.resize (static_cast<std::size_t> (fftSize_));
@@ -47,7 +53,7 @@ void RealtimeSTFT::prepare (int fftSize, int hopSize, int numChannels)
     {
         auto state = std::make_unique<ChannelState>();
         state->inputHistory.setCapacity (static_cast<std::size_t> (fftSize_));
-        state->outputDelay.setCapacity (static_cast<std::size_t> (fftSize_ + 1));
+        state->outputDelay.setCapacity (static_cast<std::size_t> (fftSize_ + 2));
         state->frame.resize (static_cast<std::size_t> (fftSize_));
         state->bins.resize (static_cast<std::size_t> (fftSize_));
         state->nextAnalysisPosition = static_cast<double> (hopSize) - 1.0;
@@ -125,16 +131,23 @@ void RealtimeSTFT::processFrame (ChannelState& state, int channel) noexcept
     fftshift (state.frame.data(), fftSize_);
 
     const auto frameStart = state.samplePosition + 1;
-    const auto outputStart = state.hasSynthesisPosition ? state.nextSynthesisPosition : frameStart;
+    const auto outputStart = state.hasSynthesisPosition ? state.nextSynthesisPosition
+                                                       : static_cast<double> (frameStart);
+
     for (int sample = 0; sample < fftSize_; ++sample)
     {
         const auto value = state.frame[static_cast<std::size_t> (sample)].real()
                          * synthesisWindow_[static_cast<std::size_t> (sample)] * olaGain_;
-        state.outputDelay.addAt (static_cast<std::size_t> (outputStart + static_cast<std::uint64_t> (sample)),
-                                 value);
+        const auto outputPosition = outputStart + sample;
+        const auto integerPosition = static_cast<std::uint64_t> (std::floor (outputPosition));
+        const auto fraction = static_cast<float> (outputPosition - static_cast<double> (integerPosition));
+        state.outputDelay.addAt (static_cast<std::size_t> (integerPosition), value * (1.0f - fraction));
+
+        if (fraction > 0.0f)
+            state.outputDelay.addAt (static_cast<std::size_t> (integerPosition + 1), value * fraction);
     }
 
-    state.nextSynthesisPosition = outputStart + static_cast<std::uint64_t> (synthesisHop_);
+    state.nextSynthesisPosition = outputStart + synthesisHop_;
     state.hasSynthesisPosition = true;
 }
 
@@ -144,9 +157,9 @@ void RealtimeSTFT::setAnalysisHop (float analysisHop) noexcept
         analysisHop_.store (analysisHop, std::memory_order_relaxed);
 }
 
-void RealtimeSTFT::setSynthesisHopSize (int hopSize) noexcept
+void RealtimeSTFT::setSynthesisHopSize (float hopSize) noexcept
 {
-    if (hopSize <= 0 || fftSize_ <= 0)
+    if (! std::isfinite (hopSize) || hopSize <= 0.0f || fftSize_ <= 0)
         return;
 
     synthesisHop_ = hopSize;

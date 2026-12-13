@@ -66,10 +66,10 @@ inline std::vector<float> makePeriodicHannWindow (int size)
 inline float calculateOlaGain (const float* analysisWindow,
                                const float* synthesisWindow,
                                int fftSize,
-                               int synthesisHop) noexcept
+                               float synthesisHop) noexcept
 {
     if (analysisWindow == nullptr || synthesisWindow == nullptr
-        || fftSize <= 0 || synthesisHop <= 0)
+        || fftSize <= 0 || ! std::isfinite (synthesisHop) || synthesisHop <= 0.0f)
         return 0.0f;
 
     double windowProductSum = 0.0;

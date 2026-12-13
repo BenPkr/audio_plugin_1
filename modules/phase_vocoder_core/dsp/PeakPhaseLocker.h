@@ -14,7 +14,7 @@ public:
 
     void process (std::complex<float>* bins,
                   int fftSize,
-                  int analysisHop,
+                  float analysisHop,
                   float scaleRatio) noexcept;
 
 private:

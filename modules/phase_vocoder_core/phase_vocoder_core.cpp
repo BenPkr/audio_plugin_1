@@ -2,4 +2,10 @@
 
 #include "dsp/BufferedSTFT.cpp"
 #include "dsp/PeakPhaseLocker.cpp"
+#include "dsp/PitchShifter.cpp"
 #include "dsp/RealtimeSTFT.cpp"
+#include "dsp/Robotizer.cpp"
+#include "dsp/SpectralDenoiser.cpp"
+#include "dsp/SpectralMutator.cpp"
+#include "dsp/TimeStretcher.cpp"
+#include "dsp/Whisperizer.cpp"
