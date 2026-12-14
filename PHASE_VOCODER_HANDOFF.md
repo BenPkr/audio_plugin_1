@@ -1,11 +1,43 @@
 # PHASE_VOCODER_HANDOFF.md
-**Project:** Phase Vocoder Spectral Effects Suite (6 Plugins + 2 Shared JUCE Modules)  
+**Project:** Phase Vocoder Spectral Effects Suite (6 JUCE Plugins + 2 Shared Modules + Offline WAV Stretcher)
 **Target Framework:** JUCE (C++17/C++20, CMake)  
 **DSP References:**  
 1. Reiss &amp; McPherson, *Audio Effects: Theory, Implementation and Application*, Ch. 8 ("The Phase Vocoder")  
 2. Zölzer et al., *DAFX: Digital Audio Effects* (2nd Ed.), Ch. 7 ("Time-Frequency Processing")  
 
 ---
+
+## Current Offline Time-Stretch Workflow
+
+The legacy streaming `TimeStretcher` plug-in has been removed in both VST3 and Standalone formats. A normal host plug-in cannot resize an audio clip, so variable-duration processing now lives in `pv::dsp::OfflineTimeStretcher` (`modules/phase_vocoder_core/dsp/OfflineTimeStretcher.h/.cpp`). It processes complete `juce::AudioBuffer<float>` instances directly, with no real-time ring buffers.
+
+The engine accepts FFT sizes 2048, 4096, and 8192; ratios from 0.25x to 8x; and optional peak locking. The synthesis hop is fixed at `N / 8`. The analysis hop is rounded to an integer, so the actual rendered duration uses `effectiveRatio = synthesisHop / analysisHop`; the returned length is exactly `ceil(inputSamples * effectiveRatio)`. Periodic Hann windows and overlap-add normalization are used, and the renderer preserves channel count and pitch.
+
+`TimeStretcher` is a JUCE VST3 and Standalone utility. It loads/drops WAV files, renders off the message thread, displays original/rendered waveforms and durations, auditions the result through the host, and exports 24-bit PCM WAV for broad editor compatibility. Its **Keep input duration** option (on by default) trims stretched output to the source length or zero-pads compressed output to the source length. Without that option, the rendered WAV has the stretched duration.
+
+The VST3 is visible to Audacity as a regular effect, but its file controls process the WAV loaded in the plug-in, not Audacity's current selection. To change an Audacity clip's duration, export the clip to WAV, render and export it from the plug-in, then import the resulting WAV into Audacity. The plug-in does not resize host selections.
+
+`PhaseVocoderWavStretcher` remains a standalone JUCE application with the same WAV load, render, audition, and export workflow. Build and verify the targets with:
+
+```sh
+cmake --build cmake-build-debug --target TimeStretcher PhaseVocoderWavStretcher PhaseVocoderWavStretcherCli PhaseVocoderOfflineTests
+ctest --test-dir cmake-build-debug -R phase_vocoder_offline_time_stretch --output-on-failure
+```
+
+### Audacity selected-audio workflow
+
+`plugins/audacity/phase_vocoder_audacity.py` is a companion control panel for Audacity. It exports the current time selection from exactly one selected mono or stereo track, renders it with the same offline engine, imports the result temporarily, and pastes it over the original selection so the clip duration changes. It is not a native Audacity Effects-menu plug-in; it communicates with Audacity through its optional scripting-pipe module.
+
+Build the command-line renderer and launch the panel from the repository root:
+
+```sh
+cmake --build cmake-build-debug --target PhaseVocoderWavStretcherCli
+python3 plugins/audacity/phase_vocoder_audacity.py
+```
+
+In Audacity, enable `mod-script-pipe` in Preferences > Modules, restart Audacity, select one audio track and a non-empty time range, then use **Stretch Audacity selection** in the companion panel. The panel supports ratios from 0.25x to 8x, FFT sizes 2048/4096/8192, and optional peak locking. Enable this module only if you intend to let local scripts control Audacity; the module exposes a scripting interface to local processes.
+
+The `TimeStretcher` design later in this document is now implemented as the WAV utility plug-in described above. Its VST3 processing remains fixed-length, as required by the host interface.
 
 ## 1. Repository Conventions &amp; Integration Rules
 

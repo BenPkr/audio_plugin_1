@@ -16,6 +16,8 @@ cmake_minimum_required(VERSION 3.22)
 
 project(UNIVERSAL_COMB_FILTER VERSION 0.0.1)
 
+include(CTest)
+
 # If you've installed JUCE somehow (via a package manager, or directly using the CMake install
 # target), you'll need to tell this project that it depends on the installed copy of JUCE. If you've
 # included JUCE directly in your source tree (perhaps as a submodule), you'll need to tell CMake to
@@ -466,4 +468,95 @@ add_phase_vocoder_plugin(Robotizer Rbtz "Robotizer" TRUE robotizer Robotizer)
 add_phase_vocoder_plugin(Whisperizer Whsp "Whisperizer" FALSE whisperizer Whisperizer)
 add_phase_vocoder_plugin(SpectralDenoiser Denz "Spectral Denoiser" FALSE spectral_denoiser SpectralDenoiser)
 add_phase_vocoder_plugin(SpectralMutator Mutr "Spectral Mutator" FALSE spectral_mutator SpectralMutator)
-add_phase_vocoder_plugin(TimeStretcher TmSt "Time Stretcher" FALSE time_stretcher TimeStretcher)
+
+juce_add_plugin(TimeStretcher
+    COMPANY_NAME "Parker Audio"
+    BUNDLE_ID com.parkeraudio.phasevocoder.timestretcher
+    IS_SYNTH FALSE
+    NEEDS_MIDI_INPUT FALSE
+    NEEDS_MIDI_OUTPUT FALSE
+    IS_MIDI_EFFECT FALSE
+    EDITOR_WANTS_KEYBOARD_FOCUS FALSE
+    COPY_PLUGIN_AFTER_BUILD FALSE
+    PLUGIN_MANUFACTURER_CODE pAud
+    PLUGIN_CODE TmSt
+    FORMATS VST3 Standalone
+    PRODUCT_NAME "Phase Vocoder Time Stretcher"
+    NEEDS_WEB_BROWSER FALSE
+    NEEDS_CURL FALSE)
+target_include_directories(TimeStretcher PRIVATE
+    source/phase_vocoder
+    source/phase_vocoder/time_stretcher)
+target_sources(TimeStretcher PRIVATE
+    source/phase_vocoder/time_stretcher/TimeStretcherParameters.h
+    source/phase_vocoder/time_stretcher/TimeStretcherProcessor.h
+    source/phase_vocoder/time_stretcher/TimeStretcherProcessor.cpp
+    source/phase_vocoder/time_stretcher/TimeStretcherEditor.h
+    source/phase_vocoder/time_stretcher/TimeStretcherEditor.cpp)
+target_link_libraries(TimeStretcher
+    PRIVATE
+        phase_vocoder_common
+        juce::juce_audio_utils
+        juce::juce_dsp
+    PUBLIC
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_lto_flags
+        juce::juce_recommended_warning_flags)
+target_compile_definitions(TimeStretcher
+    PUBLIC
+        JUCE_WEB_BROWSER=0
+        JUCE_USE_CURL=0
+        JUCE_VST3_CAN_REPLACE_VST2=0)
+
+juce_add_gui_app(PhaseVocoderWavStretcher
+    COMPANY_NAME "Parker Audio"
+    BUNDLE_ID com.parkeraudio.phasevocoderwavstretcher
+    PRODUCT_NAME "Phase Vocoder WAV Stretcher"
+    NEEDS_WEB_BROWSER FALSE
+    NEEDS_CURL FALSE)
+target_sources(PhaseVocoderWavStretcher
+    PRIVATE
+        source/phase_vocoder_renderer/Main.cpp
+        source/phase_vocoder_renderer/MainComponent.h
+        source/phase_vocoder_renderer/MainComponent.cpp)
+target_link_libraries(PhaseVocoderWavStretcher
+    PRIVATE
+        phase_vocoder_core
+        juce::juce_audio_utils
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_warning_flags)
+target_compile_definitions(PhaseVocoderWavStretcher
+    PRIVATE
+        JUCE_WEB_BROWSER=0
+        JUCE_USE_CURL=0
+        JUCE_APPLICATION_NAME_STRING="$<TARGET_PROPERTY:PhaseVocoderWavStretcher,JUCE_PRODUCT_NAME>"
+        JUCE_APPLICATION_VERSION_STRING="$<TARGET_PROPERTY:PhaseVocoderWavStretcher,JUCE_VERSION>")
+
+juce_add_console_app(PhaseVocoderWavStretcherCli
+    PRODUCT_NAME "Phase Vocoder WAV Stretcher CLI"
+    NEEDS_WEB_BROWSER FALSE
+    NEEDS_CURL FALSE)
+target_sources(PhaseVocoderWavStretcherCli
+    PRIVATE
+        source/phase_vocoder_renderer/CommandLine.cpp)
+target_link_libraries(PhaseVocoderWavStretcherCli
+    PRIVATE
+        phase_vocoder_core
+        juce::juce_audio_utils
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_warning_flags)
+target_compile_definitions(PhaseVocoderWavStretcherCli
+    PRIVATE
+        JUCE_WEB_BROWSER=0
+        JUCE_USE_CURL=0)
+
+if(BUILD_TESTING)
+    add_executable(PhaseVocoderOfflineTests testing/test_offline_time_stretch.cpp)
+    target_link_libraries(PhaseVocoderOfflineTests
+        PRIVATE
+            phase_vocoder_core
+            juce::juce_audio_utils
+            juce::juce_recommended_config_flags
+            juce::juce_recommended_warning_flags)
+    add_test(NAME phase_vocoder_offline_time_stretch COMMAND PhaseVocoderOfflineTests)
+endif()

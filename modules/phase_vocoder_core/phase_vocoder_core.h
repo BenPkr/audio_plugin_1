@@ -18,6 +18,7 @@
 
 #include "dsp/BufferedSTFT.h"
 #include "dsp/CircularAudioBuffer.h"
+#include "dsp/OfflineTimeStretcher.h"
 #include "dsp/PeakPhaseLocker.h"
 #include "dsp/PhaseVocoderMath.h"
 #include "dsp/PitchShifter.h"
@@ -25,5 +26,4 @@
 #include "dsp/Robotizer.h"
 #include "dsp/SpectralDenoiser.h"
 #include "dsp/SpectralMutator.h"
-#include "dsp/TimeStretcher.h"
 #include "dsp/Whisperizer.h"

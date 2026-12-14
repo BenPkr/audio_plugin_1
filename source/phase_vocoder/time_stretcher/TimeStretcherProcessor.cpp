@@ -3,82 +3,26 @@
 #include "TimeStretcherEditor.h"
 
 #include <algorithm>
-#include <cmath>
-#include <memory>
-
-class TimeStretcherAudioProcessor::StreamingEngine final : public pv::dsp::RealtimeSTFT
-{
-public:
-    void prepare (int fftSize, int channels)
-    {
-        const auto hop = fftSize / 8;
-        RealtimeSTFT::prepare (fftSize, hop, channels);
-        stretcher.prepare (fftSize, hop, channels);
-        synthesisHop = hop;
-    }
-
-    void setStretchRatio (float ratio) noexcept
-    {
-        stretcher.setStretchRatio (ratio);
-        setAnalysisHop (static_cast<float> (synthesisHop) / stretcher.getStretchRatio());
-    }
-
-    void setPeakLocked (bool enabled) noexcept
-    {
-        stretcher.setPeakLocked (enabled);
-    }
-
-protected:
-    void processBins (std::complex<float>* bins, int fftSize, int channel) noexcept override
-    {
-        stretcher.processSpectrum (bins, fftSize, channel);
-    }
-
-private:
-    pv::dsp::TimeStretcher stretcher;
-    int synthesisHop = 0;
-};
 
 TimeStretcherAudioProcessor::TimeStretcherAudioProcessor()
     : PhaseVocoderProcessorBase (
           BusesProperties().withInput ("Input", juce::AudioChannelSet::stereo(), true)
                            .withOutput ("Output", juce::AudioChannelSet::stereo(), true),
-          "TimeStretcherState", createTimeStretcherParameterLayout(), "Time Stretcher")
+          "TimeStretcherState",
+          createTimeStretcherParameterLayout(),
+          "Phase Vocoder Time Stretcher")
 {
-    formatManager.registerBasicFormats();
 }
-
-TimeStretcherAudioProcessor::~TimeStretcherAudioProcessor() = default;
 
 void TimeStretcherAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
-    juce::ignoreUnused (samplesPerBlock);
-    currentSampleRate = sampleRate;
-    engine = std::make_unique<StreamingEngine>();
-    engine->prepare (4096, getTotalNumOutputChannels());
-    attachSpectrumFeed (*engine);
-    prepareMixBuffers (4096, getTotalNumOutputChannels());
-
-    captureCapacity = std::max (4096, static_cast<int> (std::ceil (sampleRate * 30.0)));
-    captureBuffer.setSize (getTotalNumOutputChannels(), captureCapacity, false, true, true);
-    captureBuffer.clear();
-    captureWritePosition = 0;
-    capturedSamples = 0;
-    captureReadPosition = 0.0;
-    fileReadPosition = 0.0;
-    activeFile = nullptr;
-    previousScrubPosition = -1.0f;
-    wasFrozen = false;
+    juce::ignoreUnused (sampleRate, samplesPerBlock);
+    stopAudition();
 }
 
 void TimeStretcherAudioProcessor::releaseResources()
 {
-    if (engine != nullptr)
-        engine->reset();
-    captureBuffer.clear();
-    captureWritePosition = 0;
-    capturedSamples = 0;
-    resetMixBuffers();
+    stopAudition();
 }
 
 bool TimeStretcherAudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -89,130 +33,103 @@ bool TimeStretcherAudioProcessor::isBusesLayoutSupported (const BusesLayout& lay
 }
 
 void TimeStretcherAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
-                                                 juce::MidiBuffer& midiMessages)
+                                                juce::MidiBuffer& midiMessages)
 {
     juce::ignoreUnused (midiMessages);
     juce::ScopedNoDenormals noDenormals;
-    if (engine == nullptr || captureCapacity <= 0)
+
+    if (! auditioning.load (std::memory_order_acquire))
         return;
 
-    const auto* file = currentFile.load (std::memory_order_acquire);
-    if (file != activeFile)
+    activeAudioReaders.fetch_add (1, std::memory_order_seq_cst);
+    struct AudioReaderGuard
     {
-        activeFile = file;
-        fileReadPosition = 0.0;
+        std::atomic<int>& readers;
+        ~AudioReaderGuard()
+        {
+            readers.fetch_sub (1, std::memory_order_seq_cst);
+        }
+    } readerGuard { activeAudioReaders };
+
+    const auto* asset = auditionAsset.load (std::memory_order_seq_cst);
+    if (asset == nullptr || asset->samples.getNumSamples() <= 0
+        || asset->sampleRate <= 0.0 || getSampleRate() <= 0.0)
+    {
+        auditioning.store (false, std::memory_order_release);
+        return;
     }
 
-    const auto isFrozen = getParameterValue (TimeStretcherParameterIDs::freeze) >= 0.5f;
-    const auto scrub = getParameterValue (TimeStretcherParameterIDs::scrubPosition) * 0.01f;
-    if (isFrozen && (! wasFrozen || std::abs (scrub - previousScrubPosition) > 1.0e-4f))
-        captureReadPosition = scrub * static_cast<double> (std::max (1, capturedSamples));
-    wasFrozen = isFrozen;
-    previousScrubPosition = scrub;
-
-    engine->setStretchRatio (getParameterValue (TimeStretcherParameterIDs::stretchRatio));
-    engine->setPeakLocked (getParameterValue (TimeStretcherParameterIDs::phaseLock) >= 0.5f);
-    const auto shouldCapture = getParameterValue (TimeStretcherParameterIDs::capture) >= 0.5f;
-    auto audio = getBusBuffer (buffer, true, 0);
-    auto output = getBusBuffer (buffer, false, 0);
-    const auto channels = std::min (audio.getNumChannels(), output.getNumChannels());
+    const auto generation = playbackGeneration.load (std::memory_order_acquire);
+    auto position = generation == lastPlaybackGeneration
+                  ? playbackPosition.load (std::memory_order_relaxed)
+                  : 0.0;
+    lastPlaybackGeneration = generation;
+    const auto step = asset->sampleRate / getSampleRate();
+    buffer.clear();
 
     for (int sample = 0; sample < buffer.getNumSamples(); ++sample)
     {
-        if (shouldCapture)
+        if (position >= asset->samples.getNumSamples())
         {
-            for (int channel = 0; channel < channels; ++channel)
-                captureBuffer.setSample (channel, captureWritePosition,
-                                         audio.getSample (channel, sample));
-            captureWritePosition = (captureWritePosition + 1) % captureCapacity;
-            capturedSamples = std::min (capturedSamples + 1, captureCapacity);
+            auditioning.store (false, std::memory_order_release);
+            break;
         }
 
-        for (int channel = 0; channel < channels; ++channel)
+        const auto first = static_cast<int> (position);
+        const auto second = std::min (first + 1, asset->samples.getNumSamples() - 1);
+        const auto fraction = static_cast<float> (position - first);
+        for (int channel = 0; channel < buffer.getNumChannels(); ++channel)
         {
-            const auto liveInput = audio.getSample (channel, sample);
-            auto source = liveInput;
-
-            if (file != nullptr && file->samples.getNumSamples() > 0)
-            {
-                const auto length = file->samples.getNumSamples();
-                const auto first = static_cast<int> (fileReadPosition) % length;
-                const auto second = (first + 1) % length;
-                const auto fraction = static_cast<float> (fileReadPosition - std::floor (fileReadPosition));
-                const auto sourceChannel = std::min (channel, file->samples.getNumChannels() - 1);
-                source = file->samples.getSample (sourceChannel, first) * (1.0f - fraction)
-                       + file->samples.getSample (sourceChannel, second) * fraction;
-            }
-            else if (isFrozen && capturedSamples > 0)
-            {
-                const auto oldest = (captureWritePosition + captureCapacity - capturedSamples)
-                                  % captureCapacity;
-                const auto firstOffset = static_cast<int> (captureReadPosition) % capturedSamples;
-                const auto secondOffset = (firstOffset + 1) % capturedSamples;
-                const auto first = (oldest + firstOffset) % captureCapacity;
-                const auto second = (oldest + secondOffset) % captureCapacity;
-                const auto fraction = static_cast<float> (captureReadPosition - std::floor (captureReadPosition));
-                source = captureBuffer.getSample (channel, first) * (1.0f - fraction)
-                       + captureBuffer.getSample (channel, second) * fraction;
-            }
-
-            output.setSample (channel, sample, engine->processSample (source, channel));
+            const auto sourceChannel = std::min (
+                channel, asset->samples.getNumChannels() - 1);
+            const auto value =
+                asset->samples.getSample (sourceChannel, first) * (1.0f - fraction)
+                + asset->samples.getSample (sourceChannel, second) * fraction;
+            buffer.setSample (channel, sample, value);
         }
-
-        if (file != nullptr && file->samples.getNumSamples() > 0)
-        {
-            const auto length = file->samples.getNumSamples();
-            fileReadPosition += file->sampleRate / currentSampleRate;
-            while (fileReadPosition >= length)
-                fileReadPosition -= length;
-        }
-        else if (isFrozen && capturedSamples > 0)
-        {
-            captureReadPosition += 1.0;
-            if (captureReadPosition >= capturedSamples)
-                captureReadPosition -= capturedSamples;
-        }
-    }
-}
-
-bool TimeStretcherAudioProcessor::loadAudioFile (const juce::File& file,
-                                                  juce::String& errorMessage)
-{
-    auto reader = std::unique_ptr<juce::AudioFormatReader> (formatManager.createReaderFor (file));
-    if (reader == nullptr)
-    {
-        errorMessage = "The selected file is not a readable WAV, AIFF, or supported audio file.";
-        return false;
+        position += step;
     }
 
-    const auto maximumLength = static_cast<juce::int64> (reader->sampleRate * 30.0);
-    const auto length = static_cast<int> (std::min (reader->lengthInSamples, maximumLength));
-    if (length <= 0 || reader->numChannels == 0)
-    {
-        errorMessage = "The selected audio file contains no samples.";
-        return false;
-    }
-
-    auto loaded = std::make_unique<LoadedAudio>();
-    const auto channels = static_cast<int> (std::min (reader->numChannels, 2u));
-    loaded->samples.setSize (channels, length);
-    loaded->sampleRate = reader->sampleRate;
-    if (! reader->read (loaded->samples.getArrayOfWritePointers(), channels, 0, length))
-    {
-        errorMessage = "The audio file could not be decoded.";
-        return false;
-    }
-
-    auto* loadedPointer = loaded.get();
-    loadedAudio.push_back (std::move (loaded));
-    currentFile.store (loadedPointer, std::memory_order_release);
-    errorMessage.clear();
-    return true;
+    playbackPosition.store (position, std::memory_order_relaxed);
 }
 
 juce::AudioProcessorEditor* TimeStretcherAudioProcessor::createEditor()
 {
     return new TimeStretcherAudioProcessorEditor (*this);
+}
+
+void TimeStretcherAudioProcessor::setAuditionAsset (
+    std::shared_ptr<const TimeStretcherAudioAsset> asset)
+{
+    const auto* nextAsset = asset.get();
+    if (asset != nullptr)
+    {
+        if (retainedAssets.empty() || retainedAssets.back().get() != asset.get())
+            retainedAssets.push_back (asset);
+    }
+    auditionAsset.store (nextAsset, std::memory_order_seq_cst);
+    stopAudition();
+
+    if (activeAudioReaders.load (std::memory_order_seq_cst) == 0)
+        retainedAssets.erase (
+            std::remove_if (retainedAssets.begin(), retainedAssets.end(),
+                            [nextAsset] (const auto& retained)
+                            {
+                                return retained.get() != nextAsset;
+                            }),
+            retainedAssets.end());
+}
+
+void TimeStretcherAudioProcessor::startAudition() noexcept
+{
+    playbackPosition.store (0.0, std::memory_order_relaxed);
+    playbackGeneration.fetch_add (1, std::memory_order_release);
+    auditioning.store (true, std::memory_order_release);
+}
+
+void TimeStretcherAudioProcessor::stopAudition() noexcept
+{
+    auditioning.store (false, std::memory_order_release);
 }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()

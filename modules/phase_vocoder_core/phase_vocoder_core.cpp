@@ -7,5 +7,5 @@
 #include "dsp/Robotizer.cpp"
 #include "dsp/SpectralDenoiser.cpp"
 #include "dsp/SpectralMutator.cpp"
-#include "dsp/TimeStretcher.cpp"
+#include "dsp/OfflineTimeStretcher.cpp"
 #include "dsp/Whisperizer.cpp"

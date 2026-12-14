@@ -15,7 +15,6 @@ PLUGINS = {
     "Whisperizer": "Whisperizer_artefacts/Debug/VST3/Whisperizer.vst3",
     "SpectralDenoiser": "SpectralDenoiser_artefacts/Debug/VST3/Spectral Denoiser.vst3",
     "SpectralMutator": "SpectralMutator_artefacts/Debug/VST3/Spectral Mutator.vst3",
-    "TimeStretcher": "TimeStretcher_artefacts/Debug/VST3/Time Stretcher.vst3",
 }
 
 
@@ -49,7 +48,6 @@ class PhaseVocoderVSTTests(unittest.TestCase):
             "PitchShifter": {"semitones_st": 0.0, "cents_ct": 0.0, "mix": 100.0},
             "SpectralDenoiser": {"reduction": 0.0},
             "SpectralMutator": {"magnitude_morph": 0.0, "phase_morph": 0.0},
-            "TimeStretcher": {"stretch_ratio_x": 1.0},
         }
         source = sine_tone(1000.0, SAMPLE_RATE)
         input_rms = np.sqrt(np.mean(np.square(source[5000:-5000], dtype=np.float64)))
@@ -72,7 +70,6 @@ class PhaseVocoderVSTTests(unittest.TestCase):
             "Whisperizer": {"mix": 0.0},
             "SpectralDenoiser": {"reduction": 0.0},
             "SpectralMutator": {"mix": 0.0},
-            "TimeStretcher": {"stretch_ratio_x": 1.0},
         }
         impulse_index = 8192
         source = np.zeros((2, 32768), dtype=np.float32)
